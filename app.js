@@ -177,7 +177,7 @@
     clearTimeout(revealTimer);
     if(exploded){exploded=false;spaceYaw=spacePitch=velocityYaw=velocityPitch=0;$('universe').classList.remove('is-revealed');$('reveal-copy').hidden=true;$('replay-wrap').hidden=true;$('birthday-guide').hidden=false;$('candle-hit').hidden=false;$('wish-helper').textContent='轻触烛光，把愿望交给宇宙。';$('live-status').textContent='蛋糕和烛光已重新点亮。';return;}
     exploded=true;spaceYaw=spacePitch=velocityYaw=velocityPitch=0;explosionAt=performance.now();$('universe').classList.add('is-revealed');$('candle-hit').hidden=true;$('wish-helper').textContent='滑动屏幕，转动你的糖果宇宙。';$('live-status').textContent='蜡烛熄灭，糖果轻轻散开，藏在蛋糕里的照片正在展开。';
-    revealTimer=setTimeout(()=>{$('birthday-guide').hidden=true;$('reveal-copy').hidden=false;$('replay-wrap').hidden=false;},3500);playChime();
+    revealTimer=setTimeout(()=>{$('birthday-guide').hidden=true;$('reveal-copy').hidden=false;$('replay-wrap').hidden=false;},3500);
   }
   $('motion').onclick=()=>{motionOn=!motionOn;velocityYaw=velocityPitch=0;$('motion').textContent=motionOn?'Ⅱ':'▷';$('motion').setAttribute('aria-pressed',String(!motionOn));$('motion').setAttribute('aria-label',motionOn?'暂停漂浮':'继续漂浮');};
   $('candle-hit').onclick=makeWish;$('make-wish').onclick=makeWish;
@@ -189,54 +189,48 @@
     drag.x=e.clientX;drag.y=e.clientY;drag.time=now;
   });
   canvas.addEventListener('pointerup',()=>drag=null);canvas.addEventListener('pointercancel',()=>{drag=null;velocityYaw=velocityPitch=0;});
-  let audio=null,musicTimer=null,musicOn=false,wantsMusic=true;
-  const activeNotes=new Set();
+  const music=$('bg-music'),musicHint=$('music-hint');
+  let musicOn=false,wantsMusic=true,playAttempt=0;
+  music.volume=.7;music.muted=false;
   function updateMusicButton(){
     $('sound').setAttribute('aria-pressed',String(musicOn));
     $('sound').setAttribute('aria-label',musicOn?'关闭音乐':'播放音乐');
-    $('sound').title=musicOn?'关闭音乐':'音乐将在首次触碰后自动播放';
+    $('sound').title=musicOn?'关闭音乐':'播放生日音乐';
   }
-  function audioContext(){
-    if(!audio){
-      const Audio=window.AudioContext||window.webkitAudioContext;if(!Audio)return null;
-      audio=new Audio();
-      audio.addEventListener('statechange',()=>{
-        if(audio.state==='running'&&wantsMusic&&!musicOn){musicOn=true;playMelody();updateMusicButton();}
-        else if(audio.state!=='running'){musicOn=false;clearTimeout(musicTimer);for(const o of activeNotes){try{o.stop();}catch{}}activeNotes.clear();updateMusicButton();}
-      });
-    }
-    return audio;
+  function showMusicHint(message){musicHint.textContent=message;musicHint.hidden=false;}
+  function markPlaying(){
+    if(!wantsMusic){music.pause();return;}
+    musicOn=true;musicHint.hidden=true;updateMusicButton();
   }
-  function tryStartMusic(){
+  async function tryStartMusic(fromGesture=false){
     if(!wantsMusic||musicOn)return;
+    const attempt=++playAttempt;
+    if(fromGesture&&music.error)music.load();
     try{
-      const a=audioContext();if(!a)return;
-      if(a.state==='running'){musicOn=true;playMelody();updateMusicButton();}
-      else a.resume().catch(()=>{});
-    }catch{/* Keep the scene usable when audio is unavailable. */}
+      await music.play();
+      if(attempt===playAttempt&&wantsMusic&&!music.paused)markPlaying();
+    }catch(error){
+      if(attempt!==playAttempt||!wantsMusic||!music.paused)return;
+      musicOn=false;updateMusicButton();
+      if(error.name==='NotAllowedError')showMusicHint('轻触任意处，听一首生日歌 ♫');
+      else if(error.name!=='AbortError')showMusicHint('音乐暂未加载好，轻触这里重试 ♫');
+    }
   }
-  function note(frequency,start,duration,volume=.035){
-    const a=audioContext();if(!a)return;
-    const o=a.createOscillator(),gain=a.createGain();o.type='sine';o.frequency.value=frequency;
-    gain.gain.setValueAtTime(0,start);gain.gain.linearRampToValueAtTime(volume,start+.015);gain.gain.exponentialRampToValueAtTime(.0001,start+duration);
-    o.connect(gain);gain.connect(a.destination);activeNotes.add(o);o.onended=()=>{activeNotes.delete(o);o.disconnect();gain.disconnect();};o.start(start);o.stop(start+duration+.02);
-  }
-  function playChime(){if(!musicOn)return;const a=audioContext();[523.25,659.25,783.99,1046.5].forEach((f,i)=>note(f,a.currentTime+i*.12,1.1));}
-  function playMelody(){
-    clearTimeout(musicTimer);if(!musicOn)return;
-    const a=audioContext(),melody=[[60,.5],[60,.5],[62,1],[60,1],[65,1],[64,2],[60,.5],[60,.5],[62,1],[60,1],[67,1],[65,2],[60,.5],[60,.5],[72,1],[69,1],[65,1],[64,1],[62,2],[70,.5],[70,.5],[69,1],[65,1],[67,1],[65,2]];
-    let offset=.1;for(const [midi,beats] of melody){note(440*2**((midi-69)/12),a.currentTime+offset,beats*.42+.7);offset+=beats*.48;}
-    musicTimer=setTimeout(playMelody,(offset+2)*1000);
-  }
+  music.addEventListener('playing',markPlaying);
+  music.addEventListener('pause',()=>{musicOn=false;updateMusicButton();if(wantsMusic&&!document.hidden)showMusicHint('轻触任意处，继续生日音乐 ♫');});
+  music.addEventListener('error',()=>{musicOn=false;updateMusicButton();if(wantsMusic)showMusicHint('音乐暂未加载好，轻触这里重试 ♫');});
+  music.addEventListener('canplay',()=>{if(wantsMusic&&!musicOn)tryStartMusic();});
   $('sound').onclick=()=>{
-    if(musicOn){wantsMusic=false;musicOn=false;clearTimeout(musicTimer);for(const o of activeNotes){try{o.stop();}catch{}}activeNotes.clear();if(audio)audio.suspend().catch(()=>{});updateMusicButton();}
-    else{wantsMusic=true;tryStartMusic();}
+    if(musicOn){wantsMusic=false;playAttempt++;music.pause();musicOn=false;musicHint.hidden=true;updateMusicButton();}
+    else{wantsMusic=true;tryStartMusic(true);}
   };
-  // Audible autoplay depends on browser policy; ordinary first gestures also unlock it.
-  const unlockMusic=e=>{if(!e.target?.closest?.('#sound'))tryStartMusic();};
-  for(const event of ['pointerdown','touchend','keydown'])document.addEventListener(event,unlockMusic,{capture:true,passive:true});
+  musicHint.onclick=()=>{wantsMusic=true;tryStartMusic(true);};
+  // Chrome may block audible autoplay; a normal tap or swipe can start native audio.
+  const unlockMusic=e=>{if(!e.target?.closest?.('#sound, #music-hint'))tryStartMusic(true);};
+  for(const event of ['pointerdown','pointerup','touchend','click','keydown'])document.addEventListener(event,unlockMusic,{capture:true,passive:true});
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)tryStartMusic();});
-  document.addEventListener('WeixinJSBridgeReady',tryStartMusic,{once:true});
+  document.addEventListener('WeixinJSBridgeReady',()=>tryStartMusic(),{once:true});
+  window.addEventListener('pageshow',()=>tryStartMusic());
   tryStartMusic();
   document.querySelector('.brand').onclick=e=>{e.preventDefault();if(exploded)makeWish();};
   applyConfig();resize();requestAnimationFrame(frame);

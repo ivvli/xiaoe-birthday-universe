@@ -3,7 +3,7 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 
 async function boot(autoplayAllowed = true, reducedMotion = false) {
-  let now = 0, raf, latest, scheduledNotes = 0, audioInstance;
+  let now = 0, raf, latest, playCalls = 0;
   const noop = () => {};
   const context2d = new Proxy({}, { get: (_, key) => {
     if (key.startsWith('create')) return () => ({ addColorStop: noop });
@@ -22,16 +22,11 @@ async function boot(autoplayAllowed = true, reducedMotion = false) {
   get('birthday-config').textContent = JSON.stringify({ name: '小e', wish: '尽情享受你的二十岁吧！', photos: ['test-photo'] });
   const documentEvents = {};
   const document = { hidden: false, getElementById: get, createElement: element, querySelector: () => get('brand'), addEventListener: (event, fn) => documentEvents[event] = fn };
-  class AudioContext {
-    constructor() { audioInstance = this; this.state = 'suspended'; this.currentTime = 0; }
-    addEventListener(_, fn) { this.changed = fn; }
-    resume() { if (autoplayAllowed) { this.state = 'running'; this.changed?.(); } return Promise.resolve(); }
-    suspend() { this.state = 'suspended'; this.changed?.(); return Promise.resolve(); }
-    createOscillator() { scheduledNotes++; return { frequency: {}, connect: noop, disconnect: noop, start: noop, stop: noop }; }
-    createGain() { return { gain: { setValueAtTime: noop, linearRampToValueAtTime: noop, exponentialRampToValueAtTime: noop }, connect: noop, disconnect: noop }; }
-  }
+  const music=get('bg-music');music.paused=true;music.currentTime=0;music.error=null;
+  music.play=()=>{playCalls++;if(autoplayAllowed){music.paused=false;music.currentTime=.01;music.listeners.playing?.();return Promise.resolve();}const error=new Error('Autoplay blocked');error.name='NotAllowedError';return Promise.reject(error);};
+  music.pause=()=>{music.paused=true;music.listeners.pause?.();};music.load=noop;
   class Image { constructor() { this.width = 320; this.height = 410; } set src(_) { this.onload?.(); } }
-  const globals = { document, window: { AudioContext }, Image, ResizeObserver: class { observe() {} },
+  const globals = { document, window: { addEventListener: noop }, Image, ResizeObserver: class { observe() {} },
     matchMedia: () => ({ matches: reducedMotion }), devicePixelRatio: 1, performance: { now: () => now },
     requestAnimationFrame: fn => raf = fn, setTimeout: () => 1, clearTimeout: noop,
     __capture: (spheres, photos, layout) => latest = JSON.parse(JSON.stringify({ spheres, photos, layout })) };
@@ -40,12 +35,13 @@ async function boot(autoplayAllowed = true, reducedMotion = false) {
   vm.runInNewContext(app, globals);
   await Promise.resolve(); await Promise.resolve();
   return { get, documentEvents, tick(time) { while(now + 16 < time) { now += 16; raf(now); } now = time; raf(time); return latest; },
-    allowAudio() { autoplayAllowed = true; }, notes: () => scheduledNotes, audio: () => audioInstance };
+    allowAudio() { autoplayAllowed = true; }, attempts: () => playCalls, audio: () => music };
 }
 const averageMovement = (a, b) => a.spheres.reduce((sum, s, i) => sum + Math.hypot(...s.p.map((v, j) => v - b.spheres[i].p[j])), 0) / a.spheres.length;
 (async () => {
   const app = await boot();
-  assert(app.notes() > 20, 'Music must attempt playback on page open when the browser permits it');
+  assert(!app.audio().paused, 'Music must start on page open when the browser permits it');
+  assert.equal(app.get('sound').getAttribute('aria-pressed'),'true');
   const initial = app.tick(0);
   app.get('candle-hit').onclick();
   const opening = app.tick(800), halfway = app.tick(2000), settled = app.tick(5000);
@@ -66,9 +62,9 @@ const averageMovement = (a, b) => a.spheres.reduce((sum, s, i) => sum + Math.hyp
   app.get('make-wish').onclick();
   assert(averageMovement(initial, app.tick(6032)) < 6, 'Replay must restore the cake and reset the space camera');
   app.get('sound').onclick();
-  const pausedNotes = app.notes();
+  const pausedAttempts = app.attempts();
   app.documentEvents.pointerdown({ target: { closest: () => false } });
-  assert.equal(app.notes(), pausedNotes, 'An explicit mute must survive ordinary swipes');
+  assert.equal(app.attempts(), pausedAttempts, 'An explicit mute must survive ordinary swipes');
   const reduced = await boot(true, true);
   const reducedInitial = reduced.tick(0);reduced.get('candle-hit').onclick();
   const reducedOpening = reduced.tick(800),reducedLater = reduced.tick(5000),reducedMoving = reduced.tick(6000);
@@ -77,8 +73,11 @@ const averageMovement = (a, b) => a.spheres.reduce((sum, s, i) => sum + Math.hyp
   reduced.get('motion').onclick();const pausedSpace = reduced.tick(7000),stillPaused = reduced.tick(8000);
   assert(averageMovement(pausedSpace,stillPaused)<.001,'Pause floating must freeze the candy space');
   const blocked = await boot(false);
-  assert.equal(blocked.notes(), 0, 'Blocked autoplay must not be reported as playing');
+  assert(blocked.audio().paused, 'Blocked autoplay must not be reported as playing');
+  assert.equal(blocked.get('sound').getAttribute('aria-pressed'),'false');
+  assert(!blocked.get('music-hint').hidden,'Blocked autoplay must show a visible ordinary-touch hint');
   blocked.allowAudio(); blocked.documentEvents.touchend({ target: { closest: () => false } });
-  assert(blocked.notes() > 20, 'First ordinary touch must start music without a dedicated music-button click');
+  assert(!blocked.audio().paused, 'First ordinary touch must start music without a dedicated music-button click');
+  assert(blocked.get('music-hint').hidden,'The hint must disappear only after playback starts');
   console.log('PASS: gradual spread, continuous motion, center density, space/photo drag rotation, replay, autoplay fallback, and mute');
 })().catch(error => { console.error(error); process.exitCode = 1; });

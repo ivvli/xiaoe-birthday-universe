@@ -21,3 +21,5 @@
 .reveal-copy{pointer-events:none}.reveal-copy #revealed-wish{font-family:"ZCOOL KuaiLe","PingFang SC",sans-serif;font-size:clamp(15px,4.3vw,19px);line-height:1.8;color:#f2c9dd;text-shadow:0 2px 12px #000,0 2px 5px #000}
 
 .reveal-copy #revealed-wish{font-family:"PingFang SC","Microsoft YaHei",sans-serif;font-weight:500}
+
+.music-hint{position:absolute;z-index:9;bottom:calc(48px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);padding:9px 15px;border:1px solid #674956;border-radius:30px;background:#25141ee8;color:#e8bfd3;font-size:10px;white-space:nowrap;box-shadow:0 2px 20px #0006}
