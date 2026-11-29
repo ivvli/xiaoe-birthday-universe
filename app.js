@@ -189,7 +189,7 @@
     drag.x=e.clientX;drag.y=e.clientY;drag.time=now;
   });
   canvas.addEventListener('pointerup',()=>drag=null);canvas.addEventListener('pointercancel',()=>{drag=null;velocityYaw=velocityPitch=0;});
-  const music=$('bg-music'),musicHint=$('music-hint');
+  const music=$('bg-music');
   let musicOn=false,wantsMusic=true,playAttempt=0;
   music.volume=.7;music.muted=false;
   function updateMusicButton(){
@@ -197,10 +197,9 @@
     $('sound').setAttribute('aria-label',musicOn?'关闭音乐':'播放音乐');
     $('sound').title=musicOn?'关闭音乐':'播放生日音乐';
   }
-  function showMusicHint(message){musicHint.textContent=message;musicHint.hidden=false;}
   function markPlaying(){
     if(!wantsMusic){music.pause();return;}
-    musicOn=true;musicHint.hidden=true;updateMusicButton();
+    musicOn=true;updateMusicButton();
   }
   async function tryStartMusic(fromGesture=false){
     if(!wantsMusic||musicOn)return;
@@ -212,21 +211,18 @@
     }catch(error){
       if(attempt!==playAttempt||!wantsMusic||!music.paused)return;
       musicOn=false;updateMusicButton();
-      if(error.name==='NotAllowedError')showMusicHint('轻触任意处，听一首生日歌 ♫');
-      else if(error.name!=='AbortError')showMusicHint('音乐暂未加载好，轻触这里重试 ♫');
     }
   }
   music.addEventListener('playing',markPlaying);
-  music.addEventListener('pause',()=>{musicOn=false;updateMusicButton();if(wantsMusic&&!document.hidden)showMusicHint('轻触任意处，继续生日音乐 ♫');});
-  music.addEventListener('error',()=>{musicOn=false;updateMusicButton();if(wantsMusic)showMusicHint('音乐暂未加载好，轻触这里重试 ♫');});
+  music.addEventListener('pause',()=>{musicOn=false;updateMusicButton();});
+  music.addEventListener('error',()=>{musicOn=false;updateMusicButton();});
   music.addEventListener('canplay',()=>{if(wantsMusic&&!musicOn)tryStartMusic();});
   $('sound').onclick=()=>{
-    if(musicOn){wantsMusic=false;playAttempt++;music.pause();musicOn=false;musicHint.hidden=true;updateMusicButton();}
+    if(musicOn){wantsMusic=false;playAttempt++;music.pause();musicOn=false;updateMusicButton();}
     else{wantsMusic=true;tryStartMusic(true);}
   };
-  musicHint.onclick=()=>{wantsMusic=true;tryStartMusic(true);};
   // Chrome may block audible autoplay; a normal tap or swipe can start native audio.
-  const unlockMusic=e=>{if(!e.target?.closest?.('#sound, #music-hint'))tryStartMusic(true);};
+  const unlockMusic=e=>{if(!e.target?.closest?.('#sound'))tryStartMusic(true);};
   for(const event of ['pointerdown','pointerup','touchend','click','keydown'])document.addEventListener(event,unlockMusic,{capture:true,passive:true});
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)tryStartMusic();});
   document.addEventListener('WeixinJSBridgeReady',()=>tryStartMusic(),{once:true});

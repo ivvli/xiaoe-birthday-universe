@@ -39,6 +39,7 @@ async function boot(autoplayAllowed = true, reducedMotion = false) {
 }
 const averageMovement = (a, b) => a.spheres.reduce((sum, s, i) => sum + Math.hypot(...s.p.map((v, j) => v - b.spheres[i].p[j])), 0) / a.spheres.length;
 (async () => {
+  assert(!fs.readFileSync(require.resolve('../index.html'),'utf8').includes('music-hint'),'The music prompt must be absent');
   const app = await boot();
   assert(!app.audio().paused, 'Music must start on page open when the browser permits it');
   assert.equal(app.get('sound').getAttribute('aria-pressed'),'true');
@@ -75,9 +76,7 @@ const averageMovement = (a, b) => a.spheres.reduce((sum, s, i) => sum + Math.hyp
   const blocked = await boot(false);
   assert(blocked.audio().paused, 'Blocked autoplay must not be reported as playing');
   assert.equal(blocked.get('sound').getAttribute('aria-pressed'),'false');
-  assert(!blocked.get('music-hint').hidden,'Blocked autoplay must show a visible ordinary-touch hint');
   blocked.allowAudio(); blocked.documentEvents.touchend({ target: { closest: () => false } });
   assert(!blocked.audio().paused, 'First ordinary touch must start music without a dedicated music-button click');
-  assert(blocked.get('music-hint').hidden,'The hint must disappear only after playback starts');
   console.log('PASS: gradual spread, continuous motion, center density, space/photo drag rotation, replay, autoplay fallback, and mute');
 })().catch(error => { console.error(error); process.exitCode = 1; });
