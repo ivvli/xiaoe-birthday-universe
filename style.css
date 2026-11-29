@@ -17,3 +17,7 @@
 .reveal-copy.four-photos{top:74%}.is-revealed .hero-copy{opacity:.25}
 
 .birthday-guide{width:clamp(140px,44vw,230px);bottom:auto;transform:none;gap:0;align-items:center}.birthday-guide .blossom{width:30%;height:auto;aspect-ratio:180/200;flex:none}.speech-bubble{padding:8px 9px;border-radius:12px 13px 13px 2px;flex:1}.speech-bubble p{font-size:clamp(8px,2.3vw,12px);letter-spacing:0;line-height:1.5}.speech-bubble p:first-child{margin-bottom:1px}.bubble-spark{margin-left:1px}.speech-bubble:before{left:-7px;border-right-width:9px}.reveal-copy{max-height:18svh}.is-revealed .hero-copy{opacity:.22}
+
+.reveal-copy{pointer-events:none}.reveal-copy #revealed-wish{font-family:"ZCOOL KuaiLe","PingFang SC",sans-serif;font-size:clamp(15px,4.3vw,19px);line-height:1.8;color:#f2c9dd;text-shadow:0 2px 12px #000,0 2px 5px #000}
+
+.reveal-copy #revealed-wish{font-family:"PingFang SC","Microsoft YaHei",sans-serif;font-weight:500}

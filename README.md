@@ -5,3 +5,7 @@
 直接打开 `index.html` 即可使用，无需安装依赖或构建。`app.js` 控制蛋糕与许愿动画，`style.css` 控制手机布局；照片和祝福直接嵌入 `index.html`。
 
 字体使用 Baloo 2 和 ZCOOL KuaiLe 的子集，授权文件见 `font-licenses/`。
+
+揭晓后可以滑动屏幕旋转整个糖果空间，右上角可暂停漂浮。音乐会尝试自动播放；被浏览器拦截时，会在首次普通触碰时启动。
+
+运行交互检查：`node tests/interaction.cjs`。
