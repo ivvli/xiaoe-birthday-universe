@@ -29,9 +29,9 @@ async function boot(autoplayAllowed = true, reducedMotion = false) {
   const globals = { document, window: { addEventListener: noop }, Image, ResizeObserver: class { observe() {} },
     matchMedia: () => ({ matches: reducedMotion }), devicePixelRatio: 1, performance: { now: () => now },
     requestAnimationFrame: fn => raf = fn, setTimeout: () => 1, clearTimeout: noop,
-    __capture: (spheres, photos, layout, collisions) => latest = JSON.parse(JSON.stringify({ spheres, photos, layout, collisions })) };
+    __capture: (spheres, photos, layout, collisions, orbit) => latest = JSON.parse(JSON.stringify({ spheres, photos, layout, collisions, orbit })) };
   const app = fs.readFileSync(require.resolve('../app.js'), 'utf8')
-    .replace('renderer.render(spheres,cards,l,t);', '__capture(spheres,cards,l,burst?.collisions||0);renderer.render(spheres,cards,l,t);');
+    .replace('renderer.render(spheres,cards,l,t);', '__capture(spheres,cards,l,burst?.collisions||0,{yaw:spaceYaw,pitch:spacePitch});renderer.render(spheres,cards,l,t);');
   vm.runInNewContext(app, globals);
   await Promise.resolve(); await Promise.resolve();
   return { get, documentEvents, tick(time) { while(now + 16 < time) { now += 16; raf(now); } now = time; raf(time); return latest; },
@@ -60,10 +60,16 @@ assert(marbleB.v[0]-marbleA.v[0]>0,'Marbles must separate after impact');
   assert(collisionPhase.collisions>0,'Marbles must actually exchange collision impulses before and during the burst');
   assert(averageMovement(initial,opening)>100,'The burst must spread decisively within 350 ms');
   assert(averageMovement(initial,collisionPhase)<averageMovement(initial,opening),'The explosion must move through a visible collision phase');
+  assert(settled.spheres.length>=300,'The universe must contain more marbles');
+  const outward=opening.spheres.filter((s,i)=>s.p[0]*initial.spheres[i].p[0]+(s.p[1]-20)*(initial.spheres[i].p[1]-20)>0).length;
+  assert(outward>opening.spheres.length*.9,'Marbles must scatter on the same side of the center rather than orbit across it');
+  assert(settled.spheres.filter(s=>s.p[2]>500).length>110,'The rear of the space must have a denser marble layer');
+  assert.equal(settled.orbit.yaw,0,'The burst must not rotate the whole universe automatically');
   const depths=settled.spheres.map(s=>s.p[2]);
   assert(Math.min(...depths)<-500&&Math.max(...depths)>800,'The settled universe must have distinct near and far layers');
   assert(settled.photos.length === 3, 'The original photo cards must remain in the revealed space');
   const later = app.tick(6000);
+  assert.equal(later.orbit.yaw,0,'Settled marbles must not start orbiting on their own');
   assert(averageMovement(settled, later) > 3, 'Candy must keep visibly floating after the reveal');
   const { cx, cy, scale } = later.layout;
   const centerCount = later.spheres.filter(({ p }) => { const f = 1500 / (1500 + p[2]); const x = cx + p[0] * scale * f, y = cy - p[1] * scale * f; return x > 90 && x < 300 && y > 220 && y < 650; }).length;

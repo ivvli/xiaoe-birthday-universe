@@ -36,20 +36,27 @@
       candies.push({ x: Math.cos(a) * (tier.r - 18), z: Math.sin(a) * (tier.r - 18), y: tier.top + 2, size: 5 + random() * 6, color: Math.floor(random() * colors.length), vx: Math.cos(a) * 240, vz: Math.sin(a) * 240, vy: random() * 330, phase: random() * 7 });
     }
   }
+  // Smaller marbles on the inner rear shell add depth without filling the hollow center.
+  for(let i=0;i<110;i++){
+    const tier=tiers[i%tiers.length],a=.15*Math.PI+random()*.7*Math.PI,r=tier.r-9-random()*12;
+    candies.push({x:Math.cos(a)*r,z:Math.sin(a)*r,y:lerp(tier.bottom,tier.top,random()),size:4+random()*4,color:Math.floor(random()*colors.length),phase:random()*7,backdrop:true});
+  }
   for (let i = 0; i < 420; i++) {
     const y = -110 + random() * 255, r = y < -16 ? 157 : y < 75 ? 98 : 46, a = random() * Math.PI * 2;
     dust.push({ x: Math.cos(a) * r, y, z: Math.sin(a) * r, size: .3 + random() * 1.1, phase: random() * 7 });
   }
   for (let i = 0; i < 115; i++) stars.push({ x: random(), y: random(), r: .25 + random() * .9, phase: random() * 6.3, spark: i % 13 === 0 });
-  for(const b of candies){
-    b.r=b.size;b.color=palette[b.color];b.tx=.015+random()*.97;b.ty=.025+random()*.95;
-    const behindPhotos=b.tx>.23&&b.tx<.77&&b.ty>.4&&b.ty<.69;
-    const depthBand=random();
-    b.tz=behindPhotos?350+random()*650:depthBand<.27?-720+random()*240:depthBand<.65?-250+random()*600:620+random()*430;b.delay=random()*.3;
-  }
+  for(const b of candies){b.r=b.size;b.color=palette[b.color];}
   function burstTarget(b,l){
-    const f=FOCAL/(FOCAL+b.tz);
-    const point=[(b.tx*w-l.cx)/(l.scale*f),(l.cy-b.ty*h)/(l.scale*f),b.tz];
+    const start=camera(b.x,b.y,b.z),horizontal=Math.hypot(start[0],start[1]-20)||1;
+    const radial=.42+.58*(.5+.5*Math.sin(b.phase*2.17));
+    const back=start[2]>=0;
+    const depth=back?(b.backdrop?720:480)+(.5+.5*Math.sin(b.phase*1.7))*300:-400-(.5+.5*Math.sin(b.phase*1.7))*250;
+    const f=FOCAL/(FOCAL+depth);
+    const x=start[0]/horizontal*w*.48*radial/(l.scale*f);
+    const y=(start[1]-20)/horizontal*h*.46*radial/(l.scale*f);
+    // Keep every destination on its original side of the center: no orbit or homing across the screen.
+    const point=[Math.sign(start[0])*Math.max(Math.abs(start[0])*1.08,Math.abs(x)),20+Math.sign(start[1]-20)*Math.max(Math.abs(start[1]-20)*1.08,Math.abs(y)),depth];
     const length=Math.hypot(...point),limit=1150;
     return length>limit?point.map(v=>v*limit/length):point;
   }
@@ -81,15 +88,14 @@
       burst.accumulator-=step;burst.time+=step;
       if(!burst.kicked&&burst.time>=.095){
         burst.kicked=true;
-        burst.bodies.forEach(body=>{
-          const speed=820+(1+Math.sin(body.phase*2.3))*240;
-          for(let k=0;k<3;k++)body.v[k]+=body.direction[k]*speed+Math.sin(body.phase*3.1+k*2.2)*165;
+        burst.bodies.forEach((body,i)=>{
+          const target=burstTarget(candies[i],l);
+          for(let k=0;k<3;k++)body.v[k]=(target[k]-body.p[k])*4.8;
         });
       }
-      const attraction=burst.time>.32?(burst.time>.65?34:12):0,drag=burst.time>.65?8:.5;
-      for(let i=0;i<burst.bodies.length;i++){
-        const body=burst.bodies[i],target=burstTarget(candies[i],l);
-        for(let k=0;k<3;k++){body.v[k]+=(target[k]-body.p[k])*attraction*step;body.v[k]*=Math.exp(-drag*step);body.p[k]+=body.v[k]*step;}
+      const drag=burst.kicked?4.8:.5;
+      for(const body of burst.bodies){
+        for(let k=0;k<3;k++){body.v[k]*=Math.exp(-drag*step);body.p[k]+=body.v[k]*step;}
       }
       for(let i=0;i<burst.bodies.length;i++)for(let j=i+1;j<burst.bodies.length;j++)if(resolveMarbleCollision(burst.bodies[i],burst.bodies[j]))burst.collisions++;
     }
@@ -138,7 +144,7 @@
           const rx=o.size[0]*p.scale,ry=o.size[1]*p.scale;if(rx<.01||ry<.01)continue;
           const index=palette.findIndex(color=>color.every((v,k)=>v===o.color[k]));
           const originalAlpha=Math.max(.48,Math.min(1,1-(o.p[2]+200)/1200));
-          const depthAlpha=Math.max(.24,Math.min(1,1-Math.max(0,o.p[2]+80)/1450));
+          const depthAlpha=Math.max(.44,Math.min(1,1-Math.max(0,o.p[2]+80)/2000));
           const opacity=exploded?lerp(originalAlpha,depthAlpha,smooth((performance.now()-explosionAt)/800)):originalAlpha;
           if(o.trail){const tail=screen(o.trail,l);c.globalAlpha=opacity*.22;c.strokeStyle=`rgb(${o.color.map(v=>Math.round(v*255)).join(',')})`;c.lineWidth=Math.max(.7,rx*.32);c.lineCap='round';c.beginPath();c.moveTo(tail.x,tail.y);c.lineTo(p.x,p.y);c.stroke();}
           c.globalAlpha=opacity;c.drawImage(this.sprites[Math.max(0,index)],p.x-rx,p.y-ry,rx*2,ry*2);c.globalAlpha=1;
@@ -159,7 +165,7 @@
     const progress=exploded?smooth(elapsed/1.7):0;
     if(exploded)advanceBurst(dt,l);
     if(!drag&&motionOn){
-      if(exploded){spaceYaw+=dt*(.022+velocityYaw);spacePitch=Math.max(-.85,Math.min(.85,spacePitch+velocityPitch*dt));velocityYaw*=Math.exp(-3.5*dt);velocityPitch*=Math.exp(-3.5*dt);}
+      if(exploded){spaceYaw+=dt*velocityYaw;spacePitch=Math.max(-.85,Math.min(.85,spacePitch+velocityPitch*dt));velocityYaw*=Math.exp(-3.5*dt);velocityPitch*=Math.exp(-3.5*dt);}
       else angle+=dt*.075;
     }
     ctx.clearRect(0,0,w,h);
@@ -170,7 +176,7 @@
       const drift=progress*motionAmount;
       const point=body.p.map((v,k)=>lerp(v,target[k],settle));
       point[0]+=Math.sin(t*.63+b.phase)*15*drift;point[1]+=Math.cos(t*.51+b.phase)*17*drift;point[2]+=Math.sin(t*.39+b.phase)*23*drift;
-      const radius=b.r*(1+progress*.25);
+      const radius=b.r*(1+progress*(b.backdrop?.6:.25));
       const trail=!reduced&&elapsed>.095&&elapsed<.65?spaceCamera(point.map((v,k)=>v-body.v[k]*.025)):null;
       return {p:spaceCamera(point),size:[radius,radius,radius],color:b.color,trail};
     });
