@@ -7,6 +7,7 @@
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const canvas = $('cake'), overlay = $('effects'), ctx = overlay.getContext('2d');
   let w = 1, h = 1, dpr = 1, angle = -.2, tilt = -.22, exploded = false, explosionAt = 0, lastTime = 0, drag = null, moved = false;
+  let burst=null;
   let revealTimer, spaceYaw=0, spacePitch=0, velocityYaw=0, velocityPitch=0;
   const FOCAL=1500;
   let motionOn=true,animationTime=0;
@@ -43,7 +44,55 @@
   for(const b of candies){
     b.r=b.size;b.color=palette[b.color];b.tx=.015+random()*.97;b.ty=.025+random()*.95;
     const behindPhotos=b.tx>.23&&b.tx<.77&&b.ty>.4&&b.ty<.69;
-    b.tz=behindPhotos?180+random()*200:-350+random()*700;b.delay=random()*.3;
+    const depthBand=random();
+    b.tz=behindPhotos?350+random()*650:depthBand<.27?-720+random()*240:depthBand<.65?-250+random()*600:620+random()*430;b.delay=random()*.3;
+  }
+  function burstTarget(b,l){
+    const f=FOCAL/(FOCAL+b.tz);
+    const point=[(b.tx*w-l.cx)/(l.scale*f),(l.cy-b.ty*h)/(l.scale*f),b.tz];
+    const length=Math.hypot(...point),limit=1150;
+    return length>limit?point.map(v=>v*limit/length):point;
+  }
+  function beginBurst(){
+    burst={time:0,accumulator:0,kicked:false,collisions:0,bodies:candies.map(b=>{
+      const p=camera(b.x,b.y+Math.sin(animationTime*.65+b.phase)*1.3*motionAmount,b.z);
+      const length=Math.hypot(p[0],p[1]-20,p[2])||1;
+      const direction=[p[0]/length,(p[1]-20)/length,p[2]/length];
+      return {p,v:direction.map(v=>v*-125),direction,r:b.r*.88,inverseMass:1/(b.r**3),phase:b.phase};
+    })};
+  }
+  function resolveMarbleCollision(a,b){
+    const delta=b.p.map((v,k)=>v-a.p[k]),distanceSquared=delta.reduce((sum,v)=>sum+v*v,0),r=a.r+b.r;
+    if(distanceSquared>=r*r)return false;
+    const distance=Math.sqrt(distanceSquared),normal=distance>.0001?delta.map(v=>v/distance):[1,0,0];
+    const inverseMass=a.inverseMass+b.inverseMass,correction=Math.max(0,r-distance-.02)*.65/inverseMass;
+    for(let k=0;k<3;k++){a.p[k]-=normal[k]*correction*a.inverseMass;b.p[k]+=normal[k]*correction*b.inverseMass;}
+    const approach=b.v.reduce((sum,v,k)=>sum+(v-a.v[k])*normal[k],0);
+    if(approach>=0)return false;
+    const impulse=-(1+.91)*approach/inverseMass;
+    for(let k=0;k<3;k++){a.v[k]-=impulse*normal[k]*a.inverseMass;b.v[k]+=impulse*normal[k]*b.inverseMass;}
+    return true;
+  }
+  function advanceBurst(dt,l){
+    if(!burst||burst.time>=1.7)return;
+    burst.accumulator+=dt;
+    const step=1/120;
+    while(burst.accumulator>=step&&burst.time<1.7){
+      burst.accumulator-=step;burst.time+=step;
+      if(!burst.kicked&&burst.time>=.095){
+        burst.kicked=true;
+        burst.bodies.forEach(body=>{
+          const speed=820+(1+Math.sin(body.phase*2.3))*240;
+          for(let k=0;k<3;k++)body.v[k]+=body.direction[k]*speed+Math.sin(body.phase*3.1+k*2.2)*165;
+        });
+      }
+      const attraction=burst.time>.32?(burst.time>.65?34:12):0,drag=burst.time>.65?8:.5;
+      for(let i=0;i<burst.bodies.length;i++){
+        const body=burst.bodies[i],target=burstTarget(candies[i],l);
+        for(let k=0;k<3;k++){body.v[k]+=(target[k]-body.p[k])*attraction*step;body.v[k]*=Math.exp(-drag*step);body.p[k]+=body.v[k]*step;}
+      }
+      for(let i=0;i<burst.bodies.length;i++)for(let j=i+1;j<burst.bodies.length;j++)if(resolveMarbleCollision(burst.bodies[i],burst.bodies[j]))burst.collisions++;
+    }
   }
   function layout() {
     const landscape = w > h && h < 500;
@@ -75,7 +124,7 @@
     }
     render(spheres,photos,l,time){
       const c=this.ctx;c.setTransform(dpr,0,0,dpr,0,0);c.clearRect(0,0,w,h);
-      for(const star of stars){const alpha=.09+(reduced?.17:(1+Math.sin(time*.55+star.phase))*.15);c.globalAlpha=alpha;c.fillStyle='#e8d8ef';const x=(((star.x+(exploded?spaceYaw*.055:0))%1+1)%1)*w,y=(((star.y+(exploded?spacePitch*.04:0))%1+1)%1)*h;if(star.spark){const size=star.r*2;c.beginPath();c.moveTo(x-size,y);c.quadraticCurveTo(x,y,x,y-size);c.quadraticCurveTo(x,y,x+size,y);c.quadraticCurveTo(x,y,x,y+size);c.quadraticCurveTo(x,y,x-size,y);c.fill();}else{c.beginPath();c.arc(x,y,star.r,0,6.283);c.fill();}}
+      for(const star of stars){const alpha=.2+(reduced?.3:(1+Math.sin(time*.55+star.phase))*.28);c.globalAlpha=alpha;c.fillStyle='#f3eaff';const x=(((star.x+(exploded?spaceYaw*.055:0))%1+1)%1)*w,y=(((star.y+(exploded?spacePitch*.04:0))%1+1)%1)*h;if(star.spark){const size=star.r*2.2;c.beginPath();c.moveTo(x-size,y);c.quadraticCurveTo(x,y,x,y-size);c.quadraticCurveTo(x,y,x+size,y);c.quadraticCurveTo(x,y,x,y+size);c.quadraticCurveTo(x,y,x-size,y);c.fill();}else{c.beginPath();c.arc(x,y,star.r,0,6.283);c.fill();}}
       c.globalAlpha=1;
       const objects=[...spheres.map(s=>({...s,type:'sphere'})),...photos.map(p=>({...p,type:'photo'}))].sort((a,b)=>b.p[2]-a.p[2]);
       for(const o of objects){
@@ -88,7 +137,11 @@
         }else{
           const rx=o.size[0]*p.scale,ry=o.size[1]*p.scale;if(rx<.01||ry<.01)continue;
           const index=palette.findIndex(color=>color.every((v,k)=>v===o.color[k]));
-          c.globalAlpha=Math.max(.48,1-(o.p[2]+200)/1200);c.drawImage(this.sprites[Math.max(0,index)],p.x-rx,p.y-ry,rx*2,ry*2);c.globalAlpha=1;
+          const originalAlpha=Math.max(.48,Math.min(1,1-(o.p[2]+200)/1200));
+          const depthAlpha=Math.max(.24,Math.min(1,1-Math.max(0,o.p[2]+80)/1450));
+          const opacity=exploded?lerp(originalAlpha,depthAlpha,smooth((performance.now()-explosionAt)/800)):originalAlpha;
+          if(o.trail){const tail=screen(o.trail,l);c.globalAlpha=opacity*.22;c.strokeStyle=`rgb(${o.color.map(v=>Math.round(v*255)).join(',')})`;c.lineWidth=Math.max(.7,rx*.32);c.lineCap='round';c.beginPath();c.moveTo(tail.x,tail.y);c.lineTo(p.x,p.y);c.stroke();}
+          c.globalAlpha=opacity;c.drawImage(this.sprites[Math.max(0,index)],p.x-rx,p.y-ry,rx*2,ry*2);c.globalAlpha=1;
         }
       }
     }
@@ -103,20 +156,23 @@
     const dt=Math.min((time-lastTime)/1000,.05);lastTime=time;
     if(motionOn)animationTime+=dt;
     const t=animationTime,l=layout(),elapsed=exploded?(time-explosionAt)/1000:0;
-    const progress=exploded?smooth(elapsed/4.0):0;
+    const progress=exploded?smooth(elapsed/1.7):0;
+    if(exploded)advanceBurst(dt,l);
     if(!drag&&motionOn){
       if(exploded){spaceYaw+=dt*(.022+velocityYaw);spacePitch=Math.max(-.85,Math.min(.85,spacePitch+velocityPitch*dt));velocityYaw*=Math.exp(-3.5*dt);velocityPitch*=Math.exp(-3.5*dt);}
       else angle+=dt*.075;
     }
     ctx.clearRect(0,0,w,h);
-    const spheres=candies.map(b=>{
+    const spheres=candies.map((b,i)=>{
       const start=camera(b.x,b.y+(motionOn?Math.sin(t*.65+b.phase)*1.3*motionAmount:0),b.z);
-      const p=exploded?smooth((elapsed-b.delay)/3.8):0;
-      const f=FOCAL/(FOCAL+b.tz),tx=(b.tx*w-l.cx)/(l.scale*f),ty=(l.cy-b.ty*h)/(l.scale*f);
-      const drift=exploded?progress*motionAmount:0;
-      const point=[lerp(start[0],tx,p)+Math.sin(t*.63+b.phase)*15*drift,lerp(start[1],ty,p)+Math.cos(t*.51+b.phase)*17*drift,lerp(start[2],b.tz,p)+Math.sin(t*.39+b.phase)*23*drift];
-      const radius=b.r*(1+p*.25);
-      return {p:exploded?spaceCamera(point):point,size:[radius,radius,radius],color:b.color};
+      if(!exploded)return {p:start,size:[b.r,b.r,b.r],color:b.color};
+      const body=burst.bodies[i],target=burstTarget(b,l),settle=smooth((elapsed-1.05)/.65);
+      const drift=progress*motionAmount;
+      const point=body.p.map((v,k)=>lerp(v,target[k],settle));
+      point[0]+=Math.sin(t*.63+b.phase)*15*drift;point[1]+=Math.cos(t*.51+b.phase)*17*drift;point[2]+=Math.sin(t*.39+b.phase)*23*drift;
+      const radius=b.r*(1+progress*.25);
+      const trail=!reduced&&elapsed>.095&&elapsed<.65?spaceCamera(point.map((v,k)=>v-body.v[k]*.025)):null;
+      return {p:spaceCamera(point),size:[radius,radius,radius],color:b.color,trail};
     });
     const cards=renderer.sources.map((_,i)=>{
       const original=originalCards[i],start=camera(original.x,original.y+(Math.sin(t+i)*2*motionAmount),original.z),count=renderer.sources.length;
@@ -137,7 +193,7 @@
     if(!exploded||progress<.8)for(const d of dust){const point=camera(d.x,d.y,d.z),p=screen(exploded?spaceCamera(point):point,l);ctx.globalAlpha=(.2+.5*(1+Math.sin(t+d.phase))/2)*(1-progress);ctx.fillStyle='#ffefd6';ctx.beginPath();ctx.arc(p.x,p.y,d.size*p.scale,0,6.283);ctx.fill();}ctx.globalAlpha=1;
     const candleFade=exploded?1-smooth(elapsed/.8):1;
     if(candleFade>0)drawCandle(l,candleFade);
-    const wick=screen(camera(0,205,0),l),flameScale=exploded?1-smooth(elapsed/.6):1;
+    const wick=screen(camera(0,205,0),l),flameScale=exploded?1-smooth(elapsed/.075):1;
     if(flameScale>0){
       const s=wick.scale*flameScale,flicker=1+motionAmount*(.11*Math.sin(t*11.1)+.065*Math.sin(t*17.7));
       const lean=motionAmount*(Math.sin(t*6.2)*2.8+Math.sin(t*13.3)*1.15),flameHeight=24*flicker;
@@ -175,8 +231,8 @@
   }
   function makeWish(){
     clearTimeout(revealTimer);
-    if(exploded){exploded=false;spaceYaw=spacePitch=velocityYaw=velocityPitch=0;$('universe').classList.remove('is-revealed');$('reveal-copy').hidden=true;$('replay-wrap').hidden=true;$('birthday-guide').hidden=false;$('candle-hit').hidden=false;$('wish-helper').textContent='轻触烛光，把愿望交给宇宙。';$('live-status').textContent='蛋糕和烛光已重新点亮。';return;}
-    exploded=true;spaceYaw=spacePitch=velocityYaw=velocityPitch=0;explosionAt=performance.now();$('universe').classList.add('is-revealed');$('candle-hit').hidden=true;$('wish-helper').textContent='滑动屏幕，转动你的糖果宇宙。';$('live-status').textContent='蜡烛熄灭，糖果轻轻散开，藏在蛋糕里的照片正在展开。';
+    if(exploded){exploded=false;burst=null;spaceYaw=spacePitch=velocityYaw=velocityPitch=0;$('universe').classList.remove('is-revealed');$('reveal-copy').hidden=true;$('replay-wrap').hidden=true;$('birthday-guide').hidden=false;$('candle-hit').hidden=false;$('wish-helper').textContent='轻触烛光，把愿望交给宇宙。';$('live-status').textContent='蛋糕和烛光已重新点亮。';return;}
+    exploded=true;spaceYaw=spacePitch=velocityYaw=velocityPitch=0;explosionAt=performance.now();beginBurst();$('universe').classList.add('is-revealed');$('candle-hit').hidden=true;$('wish-helper').textContent='滑动屏幕，转动你的糖果宇宙。';$('live-status').textContent='蜡烛熄灭，糖果轻轻散开，藏在蛋糕里的照片正在展开。';
     revealTimer=setTimeout(()=>{$('birthday-guide').hidden=true;$('reveal-copy').hidden=false;$('replay-wrap').hidden=false;},3500);
   }
   $('motion').onclick=()=>{motionOn=!motionOn;velocityYaw=velocityPitch=0;$('motion').textContent=motionOn?'Ⅱ':'▷';$('motion').setAttribute('aria-pressed',String(!motionOn));$('motion').setAttribute('aria-label',motionOn?'暂停漂浮':'继续漂浮');};

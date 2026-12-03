@@ -29,15 +29,26 @@ async function boot(autoplayAllowed = true, reducedMotion = false) {
   const globals = { document, window: { addEventListener: noop }, Image, ResizeObserver: class { observe() {} },
     matchMedia: () => ({ matches: reducedMotion }), devicePixelRatio: 1, performance: { now: () => now },
     requestAnimationFrame: fn => raf = fn, setTimeout: () => 1, clearTimeout: noop,
-    __capture: (spheres, photos, layout) => latest = JSON.parse(JSON.stringify({ spheres, photos, layout })) };
+    __capture: (spheres, photos, layout, collisions) => latest = JSON.parse(JSON.stringify({ spheres, photos, layout, collisions })) };
   const app = fs.readFileSync(require.resolve('../app.js'), 'utf8')
-    .replace('renderer.render(spheres,cards,l,t);', '__capture(spheres,cards,l);renderer.render(spheres,cards,l,t);');
+    .replace('renderer.render(spheres,cards,l,t);', '__capture(spheres,cards,l,burst?.collisions||0);renderer.render(spheres,cards,l,t);');
   vm.runInNewContext(app, globals);
   await Promise.resolve(); await Promise.resolve();
   return { get, documentEvents, tick(time) { while(now + 16 < time) { now += 16; raf(now); } now = time; raf(time); return latest; },
     allowAudio() { autoplayAllowed = true; }, attempts: () => playCalls, audio: () => music };
 }
 const averageMovement = (a, b) => a.spheres.reduce((sum, s, i) => sum + Math.hypot(...s.p.map((v, j) => v - b.spheres[i].p[j])), 0) / a.spheres.length;
+// Check conservation independently of the visual animation assertions.
+const appSource=fs.readFileSync(require.resolve('../app.js'),'utf8');
+const collisionSource=appSource.slice(appSource.indexOf('function resolveMarbleCollision'),appSource.indexOf('  function advanceBurst'));
+const collide=vm.runInNewContext('('+collisionSource+')');
+const marbleA={p:[0,0,0],v:[3,0,0],r:1,inverseMass:1};
+const marbleB={p:[1.8,0,0],v:[-1,0,0],r:1,inverseMass:.125};
+const momentumBefore=marbleA.v[0]+8*marbleB.v[0],energyBefore=marbleA.v[0]**2+8*marbleB.v[0]**2;
+assert(collide(marbleA,marbleB),'Approaching marbles must collide');
+assert(Math.abs(marbleA.v[0]+8*marbleB.v[0]-momentumBefore)<1e-9,'Collision must conserve momentum for different marble masses');
+assert(marbleA.v[0]**2+8*marbleB.v[0]**2<=energyBefore+1e-9,'Collision must not create kinetic energy');
+assert(marbleB.v[0]-marbleA.v[0]>0,'Marbles must separate after impact');
 (async () => {
   assert(!fs.readFileSync(require.resolve('../index.html'),'utf8').includes('music-hint'),'The music prompt must be absent');
   const app = await boot();
@@ -45,8 +56,12 @@ const averageMovement = (a, b) => a.spheres.reduce((sum, s, i) => sum + Math.hyp
   assert.equal(app.get('sound').getAttribute('aria-pressed'),'true');
   const initial = app.tick(0);
   app.get('candle-hit').onclick();
-  const opening = app.tick(800), halfway = app.tick(2000), settled = app.tick(5000);
-  assert(averageMovement(initial, opening) > 3 && averageMovement(opening, halfway) > 30, 'Candy must spread gradually rather than jump directly to its destination');
+  const collisionPhase=app.tick(100),opening=app.tick(350),settled=app.tick(5000);
+  assert(collisionPhase.collisions>0,'Marbles must actually exchange collision impulses before and during the burst');
+  assert(averageMovement(initial,opening)>100,'The burst must spread decisively within 350 ms');
+  assert(averageMovement(initial,collisionPhase)<averageMovement(initial,opening),'The explosion must move through a visible collision phase');
+  const depths=settled.spheres.map(s=>s.p[2]);
+  assert(Math.min(...depths)<-500&&Math.max(...depths)>800,'The settled universe must have distinct near and far layers');
   assert(settled.photos.length === 3, 'The original photo cards must remain in the revealed space');
   const later = app.tick(6000);
   assert(averageMovement(settled, later) > 3, 'Candy must keep visibly floating after the reveal');
@@ -69,7 +84,7 @@ const averageMovement = (a, b) => a.spheres.reduce((sum, s, i) => sum + Math.hyp
   const reduced = await boot(true, true);
   const reducedInitial = reduced.tick(0);reduced.get('candle-hit').onclick();
   const reducedOpening = reduced.tick(800),reducedLater = reduced.tick(5000),reducedMoving = reduced.tick(6000);
-  assert(averageMovement(reducedInitial,reducedOpening)>3 && averageMovement(reducedOpening,reducedLater)>30,'Reduced motion must retain the requested gentle reveal');
+  assert(averageMovement(reducedInitial,reducedOpening)>3 && averageMovement(reducedOpening,reducedLater)>30,'Reduced motion must retain the requested burst');
   assert(averageMovement(reducedLater,reducedMoving)>2,'Reduced motion must retain gentle visible drift');
   reduced.get('motion').onclick();const pausedSpace = reduced.tick(7000),stillPaused = reduced.tick(8000);
   assert(averageMovement(pausedSpace,stillPaused)<.001,'Pause floating must freeze the candy space');
@@ -78,5 +93,5 @@ const averageMovement = (a, b) => a.spheres.reduce((sum, s, i) => sum + Math.hyp
   assert.equal(blocked.get('sound').getAttribute('aria-pressed'),'false');
   blocked.allowAudio(); blocked.documentEvents.touchend({ target: { closest: () => false } });
   assert(!blocked.audio().paused, 'First ordinary touch must start music without a dedicated music-button click');
-  console.log('PASS: gradual spread, continuous motion, center density, space/photo drag rotation, replay, autoplay fallback, and mute');
+  console.log('PASS: marble collisions, rapid burst, deep space, continuous motion, drag rotation, replay, and audio behavior');
 })().catch(error => { console.error(error); process.exitCode = 1; });
